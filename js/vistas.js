@@ -288,7 +288,7 @@ export function ajustes() {
       <a class="linea" href="#/ajustes/ejercicios"><span>Ejercicios que no quiero</span><span class="nota">${a.excluidos.length || 'Ninguno'}</span></a>
       <label class="linea"><span>Peso de la barra</span><select data-cambio="barra">${[20, 15, 10, 7.5].map((x) => `<option value="${x}"${x === a.pesoBarra ? ' selected' : ''}>${numero(x)} kg</option>`).join('')}</select></label></fieldset>
     <fieldset class="grupo"><legend>Tu ritmo</legend><p class="nota">${a.ritmo === 1 ? 'La app compara lo previsto con lo que tardas y corrige los tiempos sola.' : `Tardas un ${Math.abs(Math.round((a.ritmo - 1) * 100))} % ${a.ritmo > 1 ? 'más' : 'menos'} de lo previsto al principio. Los tiempos ya lo tienen en cuenta.`}</p>${a.ritmo !== 1 ? '<button class="enlace" data-accion="reiniciar-ritmo">Volver a empezar la estimación</button>' : ''}</fieldset>
-    <fieldset class="grupo"><legend>Tus datos</legend><p class="nota">Están solo en este dispositivo. ${E.copia ? `Última copia: ${diaMes(E.copia)}.` : 'Aún no has guardado ninguna copia.'}</p>
+    <fieldset class="grupo"><legend>Tus datos</legend><p class="nota">Están solo en este dispositivo. ${E.copia ? `Última copia: ${diaMes(E.copia)}.` : 'Aún no has guardado ninguna copia.'}</p><p class="nota" id="sin-conexion"></p>
       <div style="margin-top:10px"><button class="boton" data-accion="exportar">Guardar copia de seguridad</button><button class="boton suave" data-accion="importar">Recuperar una copia</button><input type="file" id="archivo" accept=".json,application/json" hidden></div></fieldset>
     <div class="acciones-linea" style="margin-top:22px"><a class="enlace" href="#/ajustes/como">Cómo decide el plan</a></div>`;
 }

@@ -1,6 +1,6 @@
 // Guarda la app entera en el móvil para que funcione sin conexión.
 // VERSION y ARCHIVOS los escribe herramientas/version.mjs: no se editan a mano.
-const VERSION = 'a9693cee7a';
+const VERSION = '71f8831224';
 const ARCHIVOS = ["./","css/app.css","fuentes/archivo.woff2","iconos/icono-180.png","iconos/icono-192.png","iconos/icono-512.png","index.html","js/almacen.js","js/app.js","js/copia.js","js/datos.js","js/entreno.js","js/estado.js","js/graficas.js","js/planificador.js","js/progresion.js","js/vistas.js","manifest.webmanifest"];
 
 self.addEventListener('install', (ev) => {

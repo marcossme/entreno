@@ -44,10 +44,19 @@ function pintar() {
     vista.focus({ preventScroll: true });
   }
   rutaPintada = clave;
+  sinConexion();
   T.pantallaEncendida(Boolean(E.activa) && a === 'entreno');
   latido();
 }
 addEventListener('hashchange', pintar);
+
+/** Dice en Ajustes si la app ya está guardada entera en el móvil. */
+async function sinConexion() {
+  if (!$('#sin-conexion')) return;
+  const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
+  const p = $('#sin-conexion'); if (!p) return;
+  p.textContent = reg?.active ? 'La app está lista para usarse sin conexión.' : 'La app aún no está lista para usarse sin conexión. Ábrela un momento con internet.';
+}
 
 // ---------- Avisos y hojas ----------
 let quitarAviso;
@@ -317,6 +326,7 @@ addEventListener('unhandledrejection', (ev) => fallo(ev.reason));
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker;
   let habia = Boolean(sw.controller); // en la primera visita aún no hay nada que actualizar
+  sw.ready.then(sinConexion);
   sw.register('sw.js').then((reg) => {
     const ofrecer = (nuevo) => { if (sw.controller) avisar('Hay una versión nueva.', { texto: 'Actualizar', hacer: () => nuevo.postMessage('activar') }); };
     if (reg.waiting) ofrecer(reg.waiting);
