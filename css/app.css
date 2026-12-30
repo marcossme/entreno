@@ -113,6 +113,7 @@ h3 { font-size: 1rem; font-weight: 700; }
 .dia.plan { background: var(--panel); }
 .dia.hecho { background: var(--tinta); color: var(--fondo); }
 .dia.hecho .letra { color: inherit; opacity: 0.75; }
+.dia.hecho .min { font-size: 0.76rem; }
 .dia.perdido .min { text-decoration: line-through; color: var(--tinta-2); }
 .dia.pasado:not(.hecho) { opacity: 0.6; }
 
@@ -261,8 +262,35 @@ button.ejercicio { width: 100%; border: 0; background: none; text-align: left; }
 .linea .ajuste .paso { width: 44px; height: 44px; font-size: 1.3rem; }
 .linea .ajuste output { min-width: 4.6em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .segmentos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--acero); overflow: hidden; margin-top: 12px; }
-.segmentos button { min-height: 44px; border: 0; background: none; font-weight: 650; font-size: 0.94rem; }
-.segmentos button[aria-pressed="true"] { background: var(--tinta); color: var(--fondo); }
+.segmentos a { display: grid; place-items: center; min-height: 44px; color: inherit; text-decoration: none; font-weight: 650; font-size: 0.94rem; }
+.segmentos a[aria-current] { background: var(--tinta); color: var(--fondo); }
+
+/* Tipos de entrenamiento */
+.tipo-auto { display: block; width: 100%; margin-top: 10px; padding: 12px 14px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1.5px var(--acero); text-align: left; }
+.tipo-auto span { display: block; margin-top: 2px; color: var(--tinta-2); font-size: 0.94rem; line-height: 1.35; }
+.tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.tipos button { min-height: 52px; padding: 8px 12px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1.5px var(--linea); font-weight: 650; font-size: 0.97rem; line-height: 1.2; text-align: left; }
+.tipo-auto[aria-pressed="true"], .tipos button[aria-pressed="true"] { background: var(--panel); box-shadow: inset 0 0 0 2.5px var(--tinta); }
+.fijo-abajo { position: sticky; bottom: calc(-20px - var(--seguro-abajo)); margin: 18px -20px calc(-20px - var(--seguro-abajo)); padding: 12px 20px calc(20px + var(--seguro-abajo)); background: var(--fondo); border-top: 1.5px solid var(--linea); }
+.tipo-dia { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; margin-top: 12px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--panel); text-align: left; line-height: 1.35; }
+.tipo-dia .cambiar { color: var(--azul); font-weight: 650; }
+.toca { margin-top: 18px; padding-top: 14px; border-top: 1.5px solid var(--linea); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chips button { min-height: 44px; padding: 0 15px; border: 0; border-radius: 22px; background: none; box-shadow: inset 0 0 0 1.5px var(--linea); font-weight: 600; }
+.chips button[aria-pressed="true"] { background: var(--tinta); color: var(--fondo); box-shadow: none; }
+.linea.alta { padding: 11px 0; }
+.linea > svg { flex: none; color: var(--tinta-2); }
+.linea .marca { width: 9px; display: grid; place-items: center; flex: none; }
+.campo-texto { width: 100%; min-height: 50px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--panel); font-weight: 650; font-size: 1.05rem; }
+
+/* Datos personales */
+.con-unidad { display: inline-flex; align-items: baseline; gap: 7px; color: var(--tinta-2); }
+.con-unidad input { width: 5.2em; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--panel); color: var(--tinta); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.recuadro .con-unidad input { background: var(--fondo); }
+.peso-rapido { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; }
+.peso-rapido .con-unidad input { min-height: 50px; font-size: 1.3rem; }
+.peso-rapido .boton { width: auto; min-height: 50px; padding: 0 24px; }
+.escala { margin-top: 8px; }
 
 /* Gráficas */
 .grafica { position: relative; margin-top: 14px; }

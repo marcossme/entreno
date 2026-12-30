@@ -23,9 +23,14 @@ const kg = (n) => `${String(limpio(n)).replace('.', ',')} kg`;
  * historial: [{ fecha, series: [{peso, reps}] }] de ese ejercicio, lo más reciente primero.
  * Doble progresión: primero se suman repeticiones, y al completar el rango sube el peso.
  */
-export function sugerencia(ej, [min, max], historial, hoy) {
+export function sugerencia(ej, [min, max], historial, hoy, marca = null) {
   const ultima = historial.find((h) => h.series.length);
   if (!ultima) {
+    if (marca && !ej.corporal && !ej.tiempo) {
+      // Peso con el que saldría el centro del rango dejando un par de repeticiones de margen.
+      const p = limpio(redondear(unaRep(marca.peso, marca.reps) / (1 + ((min + max) / 2 + 2) / 30), ej.paso));
+      return { peso: p, reps: min, tipo: 'primera', texto: `Por tu marca de ${kg(marca.peso)} × ${marca.reps}, empieza con ${kg(p)}.` };
+    }
     if (ej.tiempo) return { peso: 0, reps: min, tipo: 'primera', texto: `Primera vez: aguanta ${min} segundos con buena postura.` };
     if (ej.corporal) return { peso: 0, reps: min, tipo: 'primera', texto: 'Primera vez: hazlo sin lastre y para cuando te queden unas 2 repeticiones.' };
     return { peso: null, reps: min, tipo: 'primera', texto: 'Primera vez: elige un peso con el que te sobren unas 2 repeticiones.' };

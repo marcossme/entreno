@@ -1,12 +1,15 @@
 // Planificador semanal. Funciones puras: reciben datos y devuelven un plan.
 //
-// Idea: cada serie aporta estímulo a unos músculos y cuesta unos minutos.
+// Quien usa la app decide el tipo de entrenamiento de cada día. En los días que
+// deja sin decidir, se sugiere el tipo que cubre los músculos más atrasados.
+//
+// Luego, los ejercicios. Idea: cada serie aporta estímulo a unos músculos y cuesta unos minutos.
 // El plan reparte los minutos disponibles de TODA la semana entre las series
 // que más aportan, con dos reglas por encima: los ejercicios pilares de cada
 // sesión entran primero y ningún músculo baja de 4 series si hay hueco.
 
 import {
-  EJERCICIOS, POR_ID, SESIONES, REPARTOS, OBJETIVO_SERIES, MUSCULOS,
+  EJERCICIOS, POR_ID, SESIONES, TIPOS, OBJETIVO_SERIES, MUSCULOS,
 } from './datos.js';
 
 const REPETICIONES = {
@@ -162,24 +165,66 @@ const sumar = (vol, ej, series) => {
   for (const [m, c] of Object.entries(ej.musculos)) vol[m] = (vol[m] || 0) + c * series;
 };
 
-// ---------- Reparto de la semana ----------
+// ---------- Tipos de entrenamiento ----------
 
-function rellenar(dias, plantillas, previo, ajustes, objetivos, superEn) {
+/** Todos los tipos: los de serie (retocados o no) y los propios. */
+export function tiposDisponibles(ajustes) {
+  const propios = Object.keys(ajustes.tipos).filter((id) => !TIPOS[id]);
+  return [...Object.keys(TIPOS), ...propios].map((id) => describirTipo(id, ajustes));
+}
+
+export function describirTipo(id, ajustes) {
+  const retocado = ajustes.tipos[id];
+  if (!retocado) return TIPOS[id] ? { id, nombre: TIPOS[id].nombre, musculos: TIPOS[id].musculos, propio: false, retocado: false } : null;
+  const musculos = {};
+  for (const x of retocado.ejercicios) for (const m of principales(x)) musculos[m] = (musculos[m] || 0) + 1;
+  const tope = Math.max(1, ...Object.values(musculos));
+  for (const m of Object.keys(musculos)) musculos[m] = Math.max(0.4, musculos[m] / tope);
+  return { id, nombre: retocado.nombre, musculos, propio: !TIPOS[id], retocado: Boolean(TIPOS[id]) };
+}
+
+/** Lista de ejercicios de un tipo, para enseñarla o empezar a editarla. */
+export function ejerciciosDeTipo(id, ajustes) {
+  if (ajustes.tipos[id]) return [...ajustes.tipos[id].ejercicios];
+  const ids = [];
+  for (const s of TIPOS[id].sesiones.slice(0, 1)) {
+    for (const [p, v] of SESIONES[s].huecos) { const ej = elegir(p, v, ajustes); if (ej && !ids.includes(ej.id)) ids.push(ej.id); }
+  }
+  return ids;
+}
+
+const sirve = (ej, ajustes) => (!ej.material || ajustes.material.includes(ej.material)) && !ajustes.excluidos.includes(ej.id);
+
+/** Los ejercicios concretos de un tipo la vez número `vez` que sale en la semana. */
+function montarSesion(tipo, vez, unica, ajustes) {
+  const propio = ajustes.tipos[tipo];
+  if (propio) {
+    const huecos = propio.ejercicios.map((id) => POR_ID[id]).filter((ej) => ej && sirve(ej, ajustes))
+      .map((ej, indice) => ({ patron: ej.patron, variante: null, indice, ej }));
+    const pesados = huecos.filter((h) => h.ej.rol !== 'accesorio').length;
+    return { clave: `tipo:${tipo}`, huecos, pilares: Math.min(2, Math.max(1, pesados)) };
+  }
+  const { sesiones } = TIPOS[tipo];
+  const clave = tipo === 'completo' && unica ? 'completoUnico' : sesiones[vez % sesiones.length];
+  const vistos = new Set();
+  const huecos = SESIONES[clave].huecos.map(([patron, variante], indice) => {
+    const ej = elegir(patron, variante, ajustes);
+    if (!ej || vistos.has(ej.id)) return null;
+    vistos.add(ej.id);
+    return { patron, variante, indice, ej };
+  }).filter(Boolean);
+  return { clave, huecos, pilares: SESIONES[clave].pilares };
+}
+const cuantosEjercicios = (tipo, ajustes) => montarSesion(tipo, 0, false, ajustes).huecos.length;
+
+// ---------- Reparto de los ejercicios ----------
+
+function rellenar(dias, montadas, previo, ajustes, objetivos, superEn) {
   const volumen = { ...previo };
-  const sesiones = dias.map((d, i) => {
-    const plantilla = SESIONES[plantillas[i]];
-    const vistos = new Set();
-    const huecos = plantilla.huecos.map(([patron, variante], indice) => {
-      const ej = elegir(patron, variante, ajustes);
-      if (!ej || vistos.has(ej.id)) return null;
-      vistos.add(ej.id);
-      return { patron, variante, indice, ej };
-    }).filter(Boolean);
-    return {
-      ctx: { minutos: d.minutos, ajustes }, plantilla: plantillas[i], pilares: plantilla.pilares,
-      huecos, items: [], vol: {}, sup: superEn[i],
-    };
-  });
+  const sesiones = dias.map((d, i) => ({
+    ctx: { minutos: d.minutos, ajustes }, clave: montadas[i].clave, pilares: montadas[i].pilares,
+    huecos: montadas[i].huecos, items: [], vol: {}, sup: superEn[i],
+  }));
   const max = SERIES_MAX[ajustes.nivel];
   let utilidad = 0;
   const cabe = (s, items) => minutosSesion(items, s.sup, s.ctx) <= s.ctx.minutos;
@@ -260,7 +305,31 @@ function rellenar(dias, plantillas, previo, ajustes, objetivos, superEn) {
     if (!mejor) break;
     for (const [h, n] of mejor.movs) poner(mejor.s, h, n);
   }
-  // 3. Qué se ha quedado fuera por tiempo.
+  // 3. Si sobra tiempo, completar la sesión: más ejercicios y series de lo suyo,
+  //    hasta el punto en que otra serie en el mismo día ya casi no aporta.
+  for (const s of sesiones) {
+    for (let guarda = 0; guarda < 60; guarda += 1) {
+      const base = minutosSesion(s.items, s.sup, s.ctx);
+      let mejor = null;
+      for (const h of s.huecos) {
+        const item = s.items.find((x) => x.hueco === h);
+        const tope = Math.min(max[h.ej.rol], h.ej.maxSeries || 9);
+        if (item && item.series >= tope) continue;
+        const n = item ? 1 : 2;
+        const [m] = principales(h.ej.id);
+        const dia = s.vol[m] || 0;
+        if (dia >= 12 || volumen[m] >= objetivos[m] * 1.6 && dia >= 8) continue;
+        const total = minutosSesion(simular(s, h, n), s.sup, s.ctx);
+        if (total > s.ctx.minutos) continue;
+        // Mejor un ejercicio nuevo que otra serie de uno que ya está.
+        const nota = ((dia < 8 ? 1 : 0.5) * (item ? 0.8 : 1)) / Math.max(0.5, (total - base) / n);
+        if (!mejor || nota > mejor.nota) mejor = { h, n, nota };
+      }
+      if (!mejor) break;
+      poner(s, mejor.h, mejor.n);
+    }
+  }
+  // 4. Qué se ha quedado fuera por tiempo.
   for (const s of sesiones) {
     s.fuera = s.huecos.filter((h) => !s.items.some((x) => x.hueco === h)
       && 2 * valorSerie(h.ej, 0, volumen, s.vol, objetivos, ajustes.objetivo) >= 2 * 0.3)
@@ -269,123 +338,153 @@ function rellenar(dias, plantillas, previo, ajustes, objetivos, superEn) {
   return { sesiones, volumen, utilidad };
 }
 
-function permutaciones(lista) {
-  if (lista.length <= 1) return [lista];
-  return lista.flatMap((x, i) => permutaciones([...lista.slice(0, i), ...lista.slice(i + 1)]).map((r) => [x, ...r]));
-}
-function combinaciones(lista, n) {
-  if (n === 0) return [[]];
-  return lista.flatMap((x, i) => combinaciones(lista.slice(i + 1), n - 1).map((r) => [x, ...r]));
-}
+// ---------- Sugerencias ----------
 
-// Sin material para alguna zona (p. ej. tirón), ese reparto no sirve: cuerpo completo.
-function repartoPosible(n, ajustes) {
-  const sirve = REPARTOS[n].every((id) => new Set(SESIONES[id].huecos
-    .map(([p, v]) => elegir(p, v, ajustes)?.id).filter(Boolean)).size >= 3);
-  if (sirve) return REPARTOS[n];
-  return Array.from({ length: n }, (_, i) => ['completoA', 'completoB', 'completoC'][i % 3]);
-}
-
-function candidatos(pendientes, hechas, ajustes) {
-  const n = Math.min(6, pendientes.length + hechas.length);
-  const r = pendientes.length;
-  const quitar = (lista) => {
-    const resto = [...lista];
-    let encajan = true;
-    for (const h of hechas) {
-      const i = resto.indexOf(h.plantilla);
-      if (i >= 0) resto.splice(i, 1); else encajan = false;
-    }
-    return { resto, encajan };
-  };
-  const base = quitar(repartoPosible(n, ajustes));
-  const bases = [];
-  if (base.encajan) bases.push(base.resto.slice(0, Math.max(r, base.resto.length)));
-  else {
-    // La semana ha cambiado a mitad: probar los repartos que sí encajan con lo hecho.
-    for (const k of [1, 2, 3, 4, 5, 6]) {
-      const q = quitar(repartoPosible(k, ajustes));
-      if (q.resto.length >= r) bases.push(q.resto);
-    }
-  }
-  const salida = new Map();
-  for (const b of bases) {
-    for (const c of combinaciones(b, r).slice(0, 20)) {
-      const ordenes = r <= 4 ? permutaciones(c) : c.map((_, i) => [...c.slice(i), ...c.slice(0, i)]);
-      for (const o of ordenes) {
-        const clave = o.join();
-        if (!salida.has(clave)) salida.set(clave, { orden: o, base: c });
-      }
-    }
-  }
-  return [...salida.values()].slice(0, 160);
-}
-
-const CHOQUE = {
-  torso: ['torso', 'empuje', 'tiron'], empuje: ['torso', 'empuje'], tiron: ['torso', 'tiron'], pierna: ['pierna'], completo: [],
-};
+const vacio = () => Object.fromEntries(Object.keys(MUSCULOS).map((m) => [m, 0]));
 const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+// A igualdad de atraso, primero los grupos grandes.
+const TAMANO = { pechoTriceps: 1.08, espaldaBiceps: 1.07, pierna: 1.06, hombro: 0.85 };
 
-function penalizacion(dias, orden, hechas, base) {
-  const linea = [
-    ...hechas.map((h) => ({ fecha: h.fecha, zona: SESIONES[h.plantilla]?.zonas || 'completo' })),
-    ...dias.map((d, i) => ({ fecha: d.fecha, zona: SESIONES[orden[i]].zonas })),
-  ].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
-  let p = 0;
-  for (let i = 1; i < linea.length; i += 1) {
-    if (diasEntre(linea[i - 1].fecha, linea[i].fecha) <= 1 && CHOQUE[linea[i - 1].zona].includes(linea[i].zona)) p += 4;
-    // Cuerpo completo al día siguiente de una sesión por zonas repite músculos sin descanso.
-    if (diasEntre(linea[i - 1].fecha, linea[i].fecha) <= 1
-      && (linea[i - 1].zona === 'completo') !== (linea[i].zona === 'completo')) p += 6;
-  }
-  for (let i = 0; i < orden.length; i += 1) {
-    for (let j = i + 1; j < orden.length; j += 1) if (base.indexOf(orden[i]) > base.indexOf(orden[j])) p += 0.5;
-  }
-  return p;
+/** Entre qué tipos se sugiere, según el estilo elegido y los días de la semana. */
+function candidatosSugerencia(nDias, usados, ajustes) {
+  const valen = (ids) => ids.filter((id) => cuantosEjercicios(id, ajustes) >= 3);
+  const grupos = valen(['pechoTriceps', 'espaldaBiceps', 'pierna', 'hombro']);
+  const hayGrupos = usados.some((t) => t !== 'completo' && t !== 'torso');
+  if (grupos.length < 3 || ajustes.estilo === 'completo') return ['completo'];
+  if (ajustes.estilo === 'grupos' || hayGrupos) return grupos;
+  return nDias <= 3 ? ['completo'] : nDias === 4 ? ['torso', 'pierna'] : grupos;
 }
 
 /**
- * dias:   [{ fecha: 'AAAA-MM-DD', minutos }] pendientes de entrenar, máx. 6
- * hechas: [{ fecha, plantilla, volumen }] sesiones ya entrenadas esta semana
+ * Qué tipo conviene entrenar en `fecha`.
+ * lineaTiempo: [{ fecha, volumen, hecha }] entrenos hechos (también de semanas
+ * anteriores) y los ya previstos en otros días.
+ * Devuelve { tipo, motivo: { clase, musculo, dias, hechas, objetivo } }.
  */
-export function planificar(dias, hechas, ajustes) {
-  const objetivos = objetivosSemanales(ajustes, Math.min(6, dias.length + hechas.length));
-  const previo = Object.fromEntries(Object.keys(MUSCULOS).map((m) => [m, 0]));
-  for (const h of hechas) for (const [m, v] of Object.entries(h.volumen)) previo[m] += v;
-  const pendientes = [...dias].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
-    .slice(0, Math.max(0, 6 - hechas.length));
-  if (!pendientes.length) return { sesiones: [], volumen: previo, objetivos };
-
-  let mejor = null;
-  const nada = pendientes.map(() => false);
-  for (const { orden, base } of candidatos(pendientes, hechas, ajustes)) {
-    const r = rellenar(pendientes, orden, previo, ajustes, objetivos, nada);
-    const nota = r.utilidad - penalizacion(pendientes, orden, hechas, base);
-    if (!mejor || nota > mejor.nota + 1e-9) mejor = { ...r, nota, orden };
+export function sugerirTipo(fecha, nDias, usados, lineaTiempo, ajustes) {
+  const objetivos = objetivosSemanales(ajustes, Math.min(6, Math.max(1, nDias)));
+  const vol = vacio(); const hecho = vacio(); const ultima = {}; const choca = vacio();
+  for (const s of lineaTiempo) {
+    const d = diasEntre(s.fecha, fecha); // positivo: antes de `fecha`
+    for (const m of Object.keys(MUSCULOS)) {
+      const v = s.volumen[m] || 0;
+      if (Math.abs(d) <= 6) { vol[m] += v; if (s.hecha) hecho[m] += v; }
+      if (v >= 2 && d > 0 && (!ultima[m] || ultima[m].d > d)) ultima[m] = { d, hecha: s.hecha };
+      if (Math.abs(d) <= 1 && v >= 3) choca[m] = 1;
+    }
   }
-  // Superseries solo en las sesiones a las que les falta tiempo.
+  const falta = (m) => Math.max(0, 1 - vol[m] / objetivos[m]);
+  let mejor = null;
+  for (const tipo of candidatosSugerencia(nDias, usados, ajustes)) {
+    const { musculos } = describirTipo(tipo, ajustes);
+    let nota = 0; let peso = 0;
+    for (const [m, w] of Object.entries(musculos)) {
+      const atraso = Math.min(10, ultima[m]?.d ?? 10) / 10;
+      nota += w * (falta(m) + 0.35 * atraso - 0.9 * choca[m]);
+      peso += w;
+    }
+    nota = (nota / peso) * (TAMANO[tipo] || 1);
+    if (!mejor || nota > mejor.nota + 1e-9) mejor = { tipo, nota, musculos };
+  }
+  // El motivo habla del músculo principal más atrasado de ese tipo.
+  const musculo = Object.entries(mejor.musculos).filter(([, w]) => w >= 1)
+    .map(([m]) => m).sort((x, y) => falta(y) - falta(x) || (ultima[y]?.d ?? 99) - (ultima[x]?.d ?? 99))[0];
+  const u = ultima[musculo];
+  const hechas = Math.round(hecho[musculo]);
+  let clase = 'reparto';
+  if (mejor.tipo === 'completo') clase = 'completo';
+  else if (u?.hecha && u.d >= 5) clase = 'dias';
+  else if (hechas > 0) clase = 'series';
+  else if (!u && lineaTiempo.some((s) => s.hecha)) clase = 'nunca';
+  return { tipo: mejor.tipo, motivo: { clase, musculo, dias: u?.d, hechas, objetivo: objetivos[musculo] } };
+}
+
+/** Músculos principales que se repiten el día antes o después de `fecha`. */
+export function repetidos(tipo, fecha, lineaTiempo, ajustes) {
+  const principalesDeTipo = Object.entries(describirTipo(tipo, ajustes).musculos).filter(([, w]) => w >= 1).map(([m]) => m);
+  for (const s of lineaTiempo) {
+    const d = diasEntre(s.fecha, fecha);
+    if (Math.abs(d) !== 1) continue;
+    const m = principalesDeTipo.find((x) => (s.volumen[x] || 0) >= 4);
+    if (m) return { musculo: m, fecha: s.fecha, antes: d === 1, hecha: s.hecha };
+  }
+  return null;
+}
+
+/** Volumen aproximado de una sesión suelta, para saber qué cubre un día ya decidido. */
+function volumenPrevisto(tipo, minutos, ajustes, objetivos) {
+  const { volumen } = rellenar([{ minutos }], [montarSesion(tipo, 0, false, ajustes)], vacio(), ajustes, objetivos, [false]);
+  return volumen;
+}
+
+/**
+ * dias:      [{ fecha: 'AAAA-MM-DD', minutos, tipo }] por entrenar; tipo null = que lo sugiera la app
+ * hechas:    [{ fecha, tipo, volumen }] sesiones ya entrenadas esta semana
+ * anteriores: lo mismo, de las semanas previas (solo influyen en las sugerencias)
+ */
+export function planificar(dias, hechas, ajustes, anteriores = []) {
+  const nDias = dias.length + hechas.length;
+  const objetivos = objetivosSemanales(ajustes, Math.min(6, nDias));
+  const previo = vacio();
+  for (const h of hechas) for (const m of Object.keys(previo)) previo[m] += h.volumen[m] || 0;
+  const pendientes = [...dias].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const linea = lineaDe(pendientes, hechas, anteriores, ajustes, objetivos);
+  if (!pendientes.length) return { sesiones: [], volumen: previo, objetivos, linea };
+
+  // 1. Tipo de cada día: el elegido o, si no hay, el sugerido.
+  const usados = [...hechas.map((h) => h.tipo), ...pendientes.map((d) => d.tipo).filter(Boolean)];
+  const tipos = []; const motivos = [];
+  for (const d of pendientes) {
+    if (d.tipo && describirTipo(d.tipo, ajustes)) { tipos.push(d.tipo); motivos.push(null); continue; }
+    const s = sugerirTipo(d.fecha, nDias, usados, linea, ajustes);
+    tipos.push(s.tipo); motivos.push(s.motivo);
+    linea.push({ fecha: d.fecha, hecha: false, volumen: volumenPrevisto(s.tipo, d.minutos, ajustes, objetivos) });
+  }
+  // 2. Ejercicios de cada sesión; si un tipo se repite, se alternan.
+  const cuenta = {};
+  for (const h of hechas) cuenta[h.tipo] = (cuenta[h.tipo] || 0) + 1;
+  const montadas = tipos.map((t) => {
+    const vez = cuenta[t] || 0; cuenta[t] = vez + 1;
+    return montarSesion(t, vez, nDias === 1, ajustes);
+  });
+  const nada = pendientes.map(() => false);
+  let mejor = rellenar(pendientes, montadas, previo, ajustes, objetivos, nada);
+  // 3. Superseries solo en las sesiones a las que les falta tiempo.
   if (ajustes.superseries) {
     const donde = mejor.sesiones.map((s) => s.fuera.length > 0);
     if (donde.some(Boolean)) {
-      const r = rellenar(pendientes, mejor.orden, previo, ajustes, objetivos, donde);
-      if (r.utilidad > mejor.utilidad) mejor = { ...mejor, ...r };
+      const r = rellenar(pendientes, montadas, previo, ajustes, objetivos, donde);
+      if (r.utilidad > mejor.utilidad) mejor = r;
     }
   }
 
   return {
     objetivos,
+    linea,
     volumen: mejor.volumen,
     sesiones: mejor.sesiones.map((s, i) => ({
       fecha: pendientes[i].fecha,
       minutos: pendientes[i].minutos,
-      plantilla: s.plantilla,
-      nombre: SESIONES[s.plantilla].nombre,
+      tipo: tipos[i],
+      sugerida: motivos[i],
+      plantilla: s.clave,
+      nombre: describirTipo(tipos[i], ajustes).nombre,
       previstos: Math.round(minutosSesion(s.items, s.sup, s.ctx)),
       calentamiento: calentamiento(pendientes[i].minutos),
       bloques: describir(s.items, s.sup, s.ctx),
       fuera: s.fuera,
-    })),
+    })).filter((s) => s.bloques.length),
   };
+}
+
+/** Lo hecho y lo ya decidido, en una sola lista, para calcular sugerencias. */
+export function lineaDe(pendientes, hechas, anteriores, ajustes, objetivos = objetivosSemanales(ajustes, 3)) {
+  return [
+    ...anteriores.map((s) => ({ fecha: s.fecha, volumen: s.volumen, hecha: true })),
+    ...hechas.map((s) => ({ fecha: s.fecha, volumen: s.volumen, hecha: true })),
+    ...pendientes.filter((d) => d.tipo && describirTipo(d.tipo, ajustes))
+      .map((d) => ({ fecha: d.fecha, hecha: false, volumen: volumenPrevisto(d.tipo, d.minutos, ajustes, objetivos) })),
+  ];
 }
 
 function describir(items, sup, ctx) {
@@ -399,7 +498,7 @@ function describir(items, sup, ctx) {
         return {
           id: x.id, series: x.series, reps: rangoRepeticiones(ej, ctx.ajustes.objetivo),
           descanso: descanso(ej, ctx.ajustes, ctx.minutos),
-          hueco: x.hueco ? `${x.hueco.patron}:${x.hueco.variante}` : null,
+          hueco: x.hueco?.variante != null ? `${x.hueco.patron}:${x.hueco.variante}` : null,
         };
       }),
     };

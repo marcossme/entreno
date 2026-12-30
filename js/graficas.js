@@ -117,6 +117,22 @@ export function linea(puntos, unidad, etiqueta) {
   </svg><div class="globo" hidden></div></div>`;
 }
 
+/** Dónde queda tu marca en una escala de referencia. escala: [{ p, kg }] de menor a mayor. */
+export function escalaFuerza(kilos, escala, nombreMedia = 'Media') {
+  const W = 340; const izq = 8; const der = 8; const y = 34;
+  const [min, max] = [Math.min(escala[0].kg, kilos) * 0.94, Math.max(escala.at(-1).kg, kilos) * 1.04];
+  const X = (kg) => izq + ((kg - min) / (max - min)) * (W - izq - der);
+  const media = escala[2].kg; const xt = X(kilos); const xm = X(media);
+  const ancla = (x) => (x < 45 ? 'start' : x > W - 45 ? 'end' : 'middle');
+  return `<div class="grafica escala"><svg viewBox="0 0 ${W} 66" role="img" aria-label="Tú, ${numero(kilos, 0)} kg. ${nombreMedia}, ${numero(media, 0)} kg">
+    <rect x="${X(escala[0].kg)}" y="${y - 4}" width="${X(escala.at(-1).kg) - X(escala[0].kg)}" height="8" rx="4" fill="var(--linea)"/>
+    <rect x="${X(escala[1].kg)}" y="${y - 4}" width="${X(escala[3].kg) - X(escala[1].kg)}" height="8" fill="var(--azul-claro)"/>
+    <line x1="${xm}" x2="${xm}" y1="${y - 9}" y2="${y + 11}" stroke="var(--tinta-2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <circle cx="${xt}" cy="${y}" r="7.5" fill="var(--azul)" stroke="var(--fondo)" stroke-width="2"/>
+    <text class="fuerte" x="${xt}" y="${y - 16}" text-anchor="${ancla(xt)}">Tú, ${numero(kilos, 0)} kg</text>
+    <text x="${xm}" y="${y + 26}" text-anchor="${ancla(xm)}">${nombreMedia}, ${numero(media, 0)} kg</text></svg></div>`;
+}
+
 /** Columnas por semana. datos: [{ lunes, valor }] */
 export function columnas(datos, unidad, etiqueta) {
   const W = 340; const H = 150; const izq = 34; const arr = 18; const aba = 22;

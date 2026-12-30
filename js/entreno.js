@@ -8,7 +8,7 @@ import {
 
 export function prepararItem(it) {
   const ej = POR_ID[it.id];
-  const s = sugerencia(ej, it.reps, historialDe(it.id), hoy());
+  const s = sugerencia(ej, it.reps, historialDe(it.id), hoy(), E.marcas[it.id]);
   return { ...it, registros: [], hechas: 0, peso: s.peso, objetivo: s.reps, nota: s.texto };
 }
 
@@ -16,14 +16,14 @@ export async function empezar(fecha) {
   const plan = planDe(lunesDe(fecha)).sesiones.find((s) => s.fecha === fecha);
   if (!plan) return false;
   E.activa = {
-    id: `${hoy()}-${Date.now().toString(36)}`, fecha: hoy(), prevista: fecha, plantilla: plan.plantilla, nombre: plan.nombre,
+    id: `${hoy()}-${Date.now().toString(36)}`, fecha: hoy(), prevista: fecha, plantilla: plan.plantilla, tipo: plan.tipo, nombre: plan.nombre,
     minutos: plan.minutos, calentamiento: plan.calentamiento, previstos: plan.previstos, inicio: Date.now(), bloque: 0, descanso: null,
     bloques: plan.bloques.map((b) => ({ ...b, items: b.items.map(prepararItem) })),
   };
   // Si se entrena hoy lo que estaba previsto para otro día, ese día se mueve a hoy.
   if (fecha !== hoy()) {
-    await ponerDia(fecha, 0);
-    if (!diasDe(lunesDe(hoy())).dias[hoy()]) await ponerDia(hoy(), plan.minutos);
+    await ponerDia(fecha, null);
+    if (!diasDe(lunesDe(hoy())).dias[hoy()]) await ponerDia(hoy(), { min: plan.minutos, tipo: plan.tipo });
   }
   await guardarActiva();
   return true;
@@ -141,11 +141,11 @@ export async function terminar() {
   const hecho = a.bloques.map((b) => ({ ...b, items: b.items.map((x) => ({ id: x.id, series: x.registros.length, hechas: 0 })) }));
   const estimado = calentamiento(a.minutos) * E.ajustes.ritmo + minutosRestantes(hecho, E.ajustes, a.minutos);
   const sesion = {
-    id: a.id, fecha: a.fecha, plantilla: a.plantilla, minutos: a.minutos, previstos: Math.round(estimado), duracion,
+    id: a.id, fecha: a.fecha, plantilla: a.plantilla, tipo: a.tipo || null, nombre: a.nombre, minutos: a.minutos, previstos: Math.round(estimado), duracion,
     ejercicios, volumen: volumenDe(ejercicios),
   };
   await guardarSesion(sesion);
-  if (!diasDe(lunesDe(a.fecha)).dias[a.fecha]) await ponerDia(a.fecha, a.minutos);
+  if (!diasDe(lunesDe(a.fecha)).dias[a.fecha]) await ponerDia(a.fecha, { min: a.minutos, tipo: a.tipo });
   const ritmo = nuevoRitmo(E.ajustes.ritmo, estimado, duracion);
   E.activa = null;
   await guardarActiva();

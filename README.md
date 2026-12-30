@@ -1,6 +1,6 @@
 # Entreno
 
-App personal de gimnasio para iPhone. Adapta el plan de la semana a los días y minutos disponibles, registra las series y dibuja el progreso. Funciona sin conexión y los datos se quedan en el móvil.
+App de gimnasio para iPhone. Eliges qué días entrenas, cuánto tiempo y qué tipo de entrenamiento, o dejas que te lo sugiera. Adapta los ejercicios al tiempo, registra las series, dibuja el progreso y compara tu fuerza con datos publicados. Funciona sin conexión y los datos se quedan en el móvil.
 
 ## Instalar en el iPhone
 
@@ -12,8 +12,9 @@ App personal de gimnasio para iPhone. Adapta el plan de la semana a los días y 
 
 | Archivo | Qué contiene |
 |---|---|
-| `js/datos.js` | Ejercicios, series objetivo por músculo y repartos por días |
-| `js/planificador.js` | El algoritmo que reparte el tiempo |
+| `js/datos.js` | Ejercicios, series objetivo por músculo y tipos de entrenamiento |
+| `js/planificador.js` | Las sugerencias y el algoritmo que reparte el tiempo |
+| `js/fuerza.js` | Tablas de referencia y comparación de fuerza, con sus fuentes |
 | `js/progresion.js` | Cuándo sube o baja el peso |
 | `js/entreno.js` | El entreno en marcha y los descansos |
 | `js/vistas.js`, `css/app.css` | Pantallas y aspecto |
@@ -27,7 +28,7 @@ node herramientas/version.mjs
 
 El segundo comando actualiza la versión. Sin él, el móvil seguiría usando la copia antigua.
 
-No cambies el identificador de un ejercicio ya usado: el historial lo busca por ese nombre.
+No cambies el identificador de un ejercicio, un tipo o una sesión ya usados: el historial los busca por ese nombre. Si cambia el formato de los datos, `js/copia.js` tiene que seguir aceptando el anterior.
 
 ## Datos
 

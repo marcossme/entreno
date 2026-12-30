@@ -176,6 +176,18 @@ export const SESIONES = {
   completoC: { nombre: 'Cuerpo completo C', pilares: 3, zonas: 'completo', huecos: [
     ['sentadilla', 1], ['pressI', 0], ['tironH', 1], ['cadera', 0], ['tironV', 1],
     ['lateral', 1], ['aperturas', 0], ['isquios', 1], ['triceps', 0], ['biceps', 0], ['gemelo', 0], ['abdomen', 0]] },
+  pechoTricepsA: { nombre: 'Pecho y tríceps', pilares: 3, zonas: 'empuje', huecos: [
+    ['pressH', 0], ['pressI', 0], ['triceps', 0], ['pressH', 3], ['aperturas', 0], ['triceps', 1], ['triceps', 3]] },
+  pechoTricepsB: { nombre: 'Pecho y tríceps', pilares: 3, zonas: 'empuje', huecos: [
+    ['pressI', 1], ['pressH', 1], ['triceps', 1], ['pressH', 2], ['aperturas', 1], ['triceps', 0], ['triceps', 2]] },
+  espaldaBicepsA: { nombre: 'Espalda y bíceps', pilares: 3, zonas: 'tiron', huecos: [
+    ['tironV', 0], ['tironH', 0], ['biceps', 0], ['tironV', 1], ['tironH', 1], ['posterior', 0], ['biceps', 1], ['biceps', 3]] },
+  espaldaBicepsB: { nombre: 'Espalda y bíceps', pilares: 3, zonas: 'tiron', huecos: [
+    ['tironH', 0], ['tironV', 1], ['biceps', 1], ['tironH', 2], ['tironV', 2], ['posterior', 1], ['biceps', 2], ['biceps', 3]] },
+  hombroA: { nombre: 'Hombro y abdomen', pilares: 3, zonas: 'hombro', huecos: [
+    ['pressV', 0], ['lateral', 0], ['posterior', 0], ['pressV', 1], ['abdomen', 0], ['abdomen', 1], ['lateral', 1], ['posterior', 1]] },
+  brazosA: { nombre: 'Bíceps y tríceps', pilares: 2, zonas: 'brazos', huecos: [
+    ['biceps', 2], ['triceps', 0], ['biceps', 0], ['triceps', 1], ['biceps', 1], ['triceps', 2], ['biceps', 3]] },
   torsoA: { nombre: 'Torso A', pilares: 2, zonas: 'torso', huecos: [
     ['pressH', 0], ['tironH', 0], ['pressV', 1], ['tironV', 0],
     ['lateral', 0], ['aperturas', 0], ['biceps', 0], ['triceps', 0], ['posterior', 0]] },
@@ -198,14 +210,45 @@ export const SESIONES = {
     ['tironH', 0], ['tironV', 1], ['posterior', 1], ['biceps', 1], ['tironH', 2], ['biceps', 0]] },
 };
 
-// Qué sesiones tocan según los días que se entrena en la semana.
-export const REPARTOS = {
-  1: ['completoUnico'],
-  2: ['completoA', 'completoB'],
-  3: ['completoA', 'completoB', 'completoC'],
-  4: ['torsoA', 'piernaA', 'torsoB', 'piernaB'],
-  5: ['torsoA', 'piernaA', 'empujeB', 'tironB', 'piernaB'],
-  6: ['empujeA', 'tironA', 'piernaA', 'empujeB', 'tironB', 'piernaB'],
+// Tipos de entrenamiento entre los que se elige cada día. Si un tipo se repite
+// en la semana, se alternan sus sesiones (A, B, C) para variar los ejercicios.
+// `musculos` dice qué trabaja y cuánto pesa cada músculo al sugerirlo.
+export const TIPOS = {
+  pechoTriceps: { nombre: 'Pecho y tríceps', sesiones: ['pechoTricepsA', 'pechoTricepsB'], musculos: { pecho: 1, triceps: 0.6 } },
+  espaldaBiceps: { nombre: 'Espalda y bíceps', sesiones: ['espaldaBicepsA', 'espaldaBicepsB'], musculos: { espalda: 1, biceps: 0.6 } },
+  pierna: { nombre: 'Pierna', sesiones: ['piernaA', 'piernaB'], musculos: { cuadriceps: 1, isquios: 1, gluteo: 0.7, gemelo: 0.4 } },
+  hombro: { nombre: 'Hombro y abdomen', sesiones: ['hombroA'], musculos: { hombro: 1, abdomen: 0.5 } },
+  brazos: { nombre: 'Bíceps y tríceps', sesiones: ['brazosA'], musculos: { biceps: 1, triceps: 1 } },
+  torso: { nombre: 'Torso', sesiones: ['torsoA', 'torsoB'], musculos: { pecho: 1, espalda: 1, hombro: 0.8, biceps: 0.5, triceps: 0.5 } },
+  completo: { nombre: 'Cuerpo completo', sesiones: ['completoA', 'completoB', 'completoC'], musculos: { pecho: 1, espalda: 1, cuadriceps: 1, isquios: 1, hombro: 0.7, gluteo: 0.5, biceps: 0.4, triceps: 0.4, gemelo: 0.3, abdomen: 0.3 } },
+};
+
+// Entrenos guardados con la primera versión de la app, que no apuntaban el tipo.
+export const TIPO_DE_SESION = {
+  completoUnico: 'completo', completoA: 'completo', completoB: 'completo', completoC: 'completo',
+  torsoA: 'torso', torsoB: 'torso', piernaA: 'pierna', piernaB: 'pierna',
+  empujeA: 'pechoTriceps', empujeB: 'pechoTriceps', tironA: 'espaldaBiceps', tironB: 'espaldaBiceps',
+};
+
+// Cómo prefieres que la app te sugiera los entrenos.
+export const ESTILOS = {
+  grupos: 'Por grupos: pecho y tríceps, espalda y bíceps, pierna…',
+  completo: 'Cuerpo completo siempre',
+  app: 'Lo que más convenga según los días',
+};
+
+// Ejercicios que se proponen al crear un tipo de entrenamiento con estos músculos.
+export const PROPUESTA = {
+  pecho: [['pressH', 0], ['pressI', 0], ['aperturas', 0]],
+  espalda: [['tironV', 0], ['tironH', 0], ['tironH', 1]],
+  hombro: [['pressV', 0], ['lateral', 0], ['posterior', 0]],
+  biceps: [['biceps', 0], ['biceps', 1]],
+  triceps: [['triceps', 0], ['triceps', 1]],
+  cuadriceps: [['sentadilla', 0], ['unilateral', 0], ['cuadriceps', 0]],
+  isquios: [['bisagra', 0], ['isquios', 0]],
+  gluteo: [['cadera', 0]],
+  gemelo: [['gemelo', 0]],
+  abdomen: [['abdomen', 0], ['abdomen', 1]],
 };
 
 export const DISCOS = [25, 20, 15, 10, 5, 2.5, 1.25];
@@ -222,5 +265,8 @@ export const AJUSTES_INICIALES = {
   sonido: true,
   pesoBarra: 20,
   ritmo: 1,                 // minutos reales / minutos previstos, se aprende solo
+  estilo: 'grupos',         // cómo se sugieren los entrenos
+  tipos: {},                // tipos propios o retocados: id -> { nombre, ejercicios }
+  perfil: { tabla: null, altura: null, nacimiento: null },
   configurado: false,
 };

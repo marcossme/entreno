@@ -1,7 +1,7 @@
 // Datos en el propio móvil (IndexedDB). Nada sale de aquí.
 const NOMBRE = 'entreno';
 const VERSION = 1;
-export const FORMATO_COPIA = 1;
+export const FORMATO_COPIA = 2;
 let abierta;
 
 function abrir() {
@@ -45,7 +45,7 @@ export const borrar = (clave) => operar('claves', 'readwrite', (s) => s.delete(c
 export const leerSesiones = () => operar('sesiones', 'readonly', (s) => s.getAll());
 export const guardarSesion = (x) => operar('sesiones', 'readwrite', (s) => s.put(x));
 export const borrarSesion = (id) => operar('sesiones', 'readwrite', (s) => s.delete(id));
-export async function reemplazarTodo({ ajustes, semanas, sesiones }) {
+export async function reemplazarTodo({ ajustes, semanas, sesiones, pesos, marcas }) {
   const db = await abrir();
   await new Promise((ok, mal) => {
     const t = db.transaction(['claves', 'sesiones'], 'readwrite');
@@ -53,6 +53,8 @@ export async function reemplazarTodo({ ajustes, semanas, sesiones }) {
     t.objectStore('sesiones').clear();
     if (ajustes) t.objectStore('claves').put(ajustes, 'ajustes');
     if (semanas) t.objectStore('claves').put(semanas, 'semanas');
+    if (pesos) t.objectStore('claves').put(pesos, 'pesos');
+    if (marcas) t.objectStore('claves').put(marcas, 'marcas');
     for (const s of sesiones || []) t.objectStore('sesiones').put(s);
     t.oncomplete = ok;
     t.onerror = () => mal(t.error);

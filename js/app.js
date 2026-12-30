@@ -1,10 +1,12 @@
 // Arranque, navegación y respuesta a los toques.
 import {
   E, cargar, hoy, lunesDe, diasDe, ponerDia, planDe, nombreDia, diaMes, mayus, numero, guardarAjustes, guardarActiva,
-  guardarSesion, borrarSesion, restaurar, marcarCopia, sesionesDe, aFecha,
+  guardarSesion, borrarSesion, restaurar, marcarCopia, sesionesDe, guardarPeso, borrarPeso, aplazarPeso, guardarMarcas,
 } from './estado.js';
-import { POR_ID, EJERCICIOS, PATRONES, AJUSTES_INICIALES } from './datos.js';
-import { disponibles, volumenDe } from './planificador.js';
+import {
+  POR_ID, EJERCICIOS, PATRONES, AJUSTES_INICIALES, TIPOS, PROPUESTA,
+} from './datos.js';
+import { disponibles, volumenDe, elegir, describirTipo, ejerciciosDeTipo } from './planificador.js';
 import { leerCopia } from './copia.js';
 import { FORMATO_COPIA } from './almacen.js';
 import * as V from './vistas.js';
@@ -29,10 +31,12 @@ function pintar() {
 
   if (!E.ajustes.configurado) { html = V.bienvenida(); abajo = ''; } else if (a === 'dia' && b) { html = V.dia(b); abajo = V.pieDia(b) || V.pestanas('semana'); } else if (a === 'entreno') { html = V.entreno(); abajo = V.pieEntreno() || V.pestanas(''); } else if (a === 'progreso') html = V.progreso(b);
   else if (a === 'historial') html = b ? V.sesionGuardada(b, c === 'nuevo') : V.historial();
-  else if (a === 'ajustes') html = b === 'ejercicios' ? V.ejercicios() : b === 'como' ? V.como() : V.ajustes();
+  else if (a === 'ajustes' && b === 'tipos' && c) {
+    if (prepararBorrador(c)) { html = V.editorTipo(borrador); abajo = '<div class="ancho"><button class="boton" data-accion="guardar-tipo">Guardar</button></div>'; } else html = V.tipos();
+  } else if (a === 'ajustes') html = { ejercicios: V.ejercicios, como: V.como, tipos: V.tipos }[b]?.() ?? V.ajustes();
   else { html = V.semana(lunesDe(lunes)); abajo = V.pestanas('semana'); }
 
-  if (E.activa && a !== 'entreno' && E.ajustes.configurado) {
+  if (E.activa && a !== 'entreno' && E.ajustes.configurado && !(b === 'tipos' && c)) {
     abajo = `<a class="seguir" href="#/entreno"><span>Seguir con el entreno</span><span class="cifra">${Math.floor(T.transcurridos())} min</span></a>${V.pestanas(a === 'dia' ? 'semana' : a)}`;
   }
   vista.innerHTML = html;
@@ -57,6 +61,22 @@ async function sinConexion() {
   const p = $('#sin-conexion'); if (!p) return;
   p.textContent = reg?.active ? 'La app está lista para usarse sin conexión.' : 'La app aún no está lista para usarse sin conexión. Ábrela un momento con internet.';
 }
+
+// ---------- Editor de tipos ----------
+let borrador = null;
+function prepararBorrador(id) {
+  if (borrador?.ruta === id) return true;
+  if (id === 'nuevo') borrador = { ruta: id, id: `mio-${Date.now().toString(36)}`, nombre: '', ejercicios: [], nuevo: true };
+  else {
+    const t = describirTipo(id, E.ajustes);
+    if (!t) return false;
+    borrador = { ruta: id, id, nombre: t.nombre, ejercicios: ejerciciosDeTipo(id, E.ajustes), nuevo: false };
+  }
+  return true;
+}
+const primero = (id) => Object.entries(POR_ID[id].musculos).find(([, c]) => c === 1)[0];
+const trabaja = (id, m) => POR_ID[id].musculos[m] === 1;
+addEventListener('hashchange', () => { if (ruta()[1] !== 'tipos' || ruta()[2] !== borrador?.ruta) borrador = null; }, { capture: true });
 
 // ---------- Avisos y hojas ----------
 let quitarAviso;
@@ -84,9 +104,11 @@ function confirmar(titulo, texto, si, accion) {
 // ---------- Hoja de un día ----------
 let diaAbierto = null;
 function hojaDia() {
-  const { fecha, minutos } = diaAbierto; const previsto = diasDe(lunesDe(fecha)).dias[fecha];
-  abrirHoja(`${mayus(nombreDia(fecha))}, ${diaMes(fecha)}`, `<p class="nota">¿Cuánto tiempo tendrás en el gimnasio?</p>${V.selectorMinutos(minutos)}
-    <div style="margin-top:20px"><button class="boton" data-accion="guardar-dia">${previsto ? 'Guardar minutos' : 'Entrenar este día'}</button>${previsto ? '<button class="boton suave" data-accion="quitar-dia">No entreno este día</button>' : ''}</div>`);
+  const { fecha, minutos, tipo } = diaAbierto; const previsto = diasDe(lunesDe(fecha)).dias[fecha]; const y = hoja.open ? hoja.scrollTop : 0;
+  abrirHoja(`${mayus(nombreDia(fecha))}, ${diaMes(fecha)}`, `${V.selectorMinutos(minutos)}${V.selectorTipo(fecha, tipo)}
+    ${previsto ? '<button class="enlace" data-accion="quitar-dia" style="color:var(--peligro);margin-top:10px">No entreno este día</button>' : ''}
+    <div class="fijo-abajo"><button class="boton" data-accion="guardar-dia">${previsto ? 'Guardar' : 'Entrenar este día'}</button></div>`);
+  hoja.scrollTop = y;
 }
 const acotar = (m) => Math.min(180, Math.max(15, m));
 
@@ -123,25 +145,32 @@ const acciones = {
     if (s) { ir(`historial/${s.id}`); return; }
     if (fecha < hoy()) { avisar('Ese día ya ha pasado.'); return; }
     const { dias } = diasDe(lunesDe(fecha));
-    diaAbierto = { fecha, minutos: dias[fecha] || Object.values(dias).pop() || 60 };
+    diaAbierto = { fecha, minutos: dias[fecha]?.min || Object.values(dias).pop()?.min || 60, tipo: dias[fecha]?.tipo || null };
     hojaDia();
   },
+  'elegir-tipo': (el) => { diaAbierto.tipo = el.dataset.tipo || null; hojaDia(); },
   async minutos(el) {
     const { delta, valor } = el.dataset;
     if (hoja.open && enHoja.justo != null) { enHoja.justo = Math.max(5, valor ? +valor : enHoja.justo + +delta); hojaJusto(); return; }
     if (hoja.open) { diaAbierto.minutos = acotar(valor ? +valor : diaAbierto.minutos + +delta); hojaDia(); return; }
-    const fecha = ruta()[1]; const m = diasDe(lunesDe(fecha)).dias[fecha];
-    await ponerDia(fecha, acotar(valor ? +valor : m + +delta)); pintar();
+    const fecha = ruta()[1]; const d = diasDe(lunesDe(fecha)).dias[fecha];
+    await ponerDia(fecha, { min: acotar(valor ? +valor : d.min + +delta), tipo: d.tipo }); pintar();
   },
-  async 'guardar-dia'() { await ponerDia(diaAbierto.fecha, diaAbierto.minutos); cerrarHoja(); pintar(); },
-  async 'quitar-dia'() { await ponerDia(diaAbierto.fecha, 0); cerrarHoja(); pintar(); },
+  async 'guardar-dia'() { await ponerDia(diaAbierto.fecha, { min: diaAbierto.minutos, tipo: diaAbierto.tipo }); cerrarHoja(); pintar(); },
+  async 'quitar-dia'() { await ponerDia(diaAbierto.fecha, null); cerrarHoja(); if (ruta()[0] === 'dia') ir('semana'); else pintar(); },
 
   'opciones-ejercicio': (el) => {
-    const { id, hueco } = el.dataset;
-    abrirHoja(POR_ID[id].nombre, `<p class="nota">Cámbialo por otro. Se quedará así en las próximas semanas.</p>${opcionesCambio(id, 'cambiar-siempre', `data-hueco="${hueco}"`)}
+    const { id, hueco, tipo } = el.dataset;
+    abrirHoja(POR_ID[id].nombre, `<p class="nota">Cámbialo por otro. Se quedará así en las próximas semanas.</p>${opcionesCambio(id, 'cambiar-siempre', `data-hueco="${hueco}" data-tipo="${tipo}" data-antes="${id}"`)}
       ${E.ajustes.cambios[hueco] ? `<button class="enlace" data-accion="recomendado" data-hueco="${hueco}">Volver al recomendado</button><br>` : ''}<button class="enlace" style="color:var(--peligro)" data-accion="excluir-siempre" data-id="${id}">No proponerlo nunca</button>`);
   },
-  async 'cambiar-siempre'(el) { E.ajustes.cambios[el.dataset.hueco] = el.dataset.id; await guardarAjustes(); cerrarHoja(); pintar(); },
+  async 'cambiar-siempre'(el) {
+    const { hueco, tipo, antes, id } = el.dataset;
+    const propio = E.ajustes.tipos[tipo];
+    if (propio) propio.ejercicios = [...new Set(propio.ejercicios.map((x) => (x === antes ? id : x)))];
+    else E.ajustes.cambios[hueco] = id;
+    await guardarAjustes(); cerrarHoja(); pintar();
+  },
   async recomendado(el) { delete E.ajustes.cambios[el.dataset.hueco]; await guardarAjustes(); cerrarHoja(); pintar(); },
   async 'excluir-siempre'(el) {
     const { id } = el.dataset; E.ajustes.excluidos.push(id); await guardarAjustes(); cerrarHoja(); pintar();
@@ -185,13 +214,7 @@ const acciones = {
     abrirHoja('Cambiar solo por hoy', opcionesCambio(E.activa.bloques[+b].items[+i].id, 'aplicar-cambio', `data-b="${b}" data-i="${i}"`));
   },
   async 'aplicar-cambio'(el) { await T.cambiarEjercicio(+el.dataset.b, +el.dataset.i, el.dataset.id); cerrarHoja(); pintar(); },
-  'anadir-ejercicio': () => {
-    const ya = new Set(E.activa.bloques.flatMap((b) => b.items.map((x) => x.id)));
-    abrirHoja('Añadir ejercicio', Object.entries(PATRONES).map(([p, t]) => {
-      const xs = EJERCICIOS.filter((x) => x.patron === p && !ya.has(x.id));
-      return xs.length ? `<h3 style="margin-top:16px">${t}</h3><div class="opciones" style="margin-top:6px">${xs.map((x) => `<button data-accion="aplicar-anadir" data-id="${x.id}">${x.nombre}</button>`).join('')}</div>` : '';
-    }).join(''));
-  },
+  'anadir-ejercicio': () => hojaAnadir(new Set(E.activa.bloques.flatMap((b) => b.items.map((x) => x.id))), 'aplicar-anadir'),
   async 'aplicar-anadir'(el) { await T.anadirEjercicio(el.dataset.id); cerrarHoja(); pintar(); scrollTo(0, 0); },
   'voy-justo': () => { enHoja.justo = Math.max(5, Math.round(Math.min(T.restantes(), Math.max(5, E.activa.minutos - T.transcurridos())) / 5) * 5); hojaJusto(); },
   async 'aplicar-justo'() {
@@ -219,7 +242,74 @@ const acciones = {
   async descanso(el) { const d = E.ajustes.descansos; const { rol, delta } = el.dataset; d[rol] = Math.min(300, Math.max(30, d[rol] + +delta)); await guardarAjustes(); pintar(); },
   async 'reiniciar-ritmo'() { E.ajustes.ritmo = AJUSTES_INICIALES.ritmo; await guardarAjustes(); pintar(); },
   exportar, importar: () => $('#archivo').click(),
+
+  // Tipos de entrenamiento
+  'musculo-tipo': (el) => {
+    const m = el.dataset.musculo; leerNombreTipo();
+    if (borrador.ejercicios.some((id) => trabaja(id, m))) borrador.ejercicios = borrador.ejercicios.filter((id) => primero(id) !== m && !(trabaja(id, m) && !borrador.ejercicios.some((x) => primero(x) === m)));
+    else for (const [p, v] of PROPUESTA[m]) { const ej = elegir(p, v, E.ajustes); if (ej && !borrador.ejercicios.includes(ej.id)) borrador.ejercicios.push(ej.id); }
+    pintar();
+  },
+  'subir-tipo': (el) => { const i = +el.dataset.i; const l = borrador.ejercicios; leerNombreTipo(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; pintar(); },
+  'quitar-tipo': (el) => { leerNombreTipo(); borrador.ejercicios.splice(+el.dataset.i, 1); pintar(); },
+  'anadir-a-tipo': () => { leerNombreTipo(); hojaAnadir(new Set(borrador.ejercicios), 'aplicar-a-tipo'); },
+  'aplicar-a-tipo': (el) => { borrador.ejercicios.push(el.dataset.id); cerrarHoja(); pintar(); },
+  async 'guardar-tipo'() {
+    leerNombreTipo();
+    if (!borrador.nombre) { $('#nombre-tipo').focus(); avisar('Ponle un nombre.'); return; }
+    if (!borrador.ejercicios.length) { avisar('Añade al menos un ejercicio.'); return; }
+    E.ajustes.tipos[borrador.id] = { nombre: borrador.nombre, ejercicios: borrador.ejercicios };
+    await guardarAjustes(); borrador = null; ir('ajustes/tipos'); avisar('Tipo guardado.');
+  },
+  'borrar-tipo': () => {
+    const { id, nombre } = borrador; const serie = Boolean(TIPOS[id]);
+    confirmar(serie ? 'Volver al original' : 'Borrar tipo', serie ? 'Recuperará los ejercicios que trae la app.' : `«${V.nombreTipo(id) || nombre}» dejará de aparecer al planificar. Tus entrenos guardados no se tocan.`, serie ? 'Recuperar' : 'Borrar', async () => {
+      delete E.ajustes.tipos[id]; await guardarAjustes(); borrador = null; ir('ajustes/tipos');
+    });
+  },
+  async compartir() {
+    const url = location.origin + location.pathname;
+    if (navigator.share) { try { await navigator.share({ title: 'Entreno', text: 'App para planificar y registrar tus entrenos. Ábrela en Safari y añádela a la pantalla de inicio.', url }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+    await navigator.clipboard.writeText(url); avisar('Enlace copiado.');
+  },
+
+  // Peso y fuerza
+  async 'guardar-peso'() {
+    const kg = aNumero($('#peso-hoy').value);
+    if (!kg || kg < 25 || kg > 350) { $('#peso-hoy').focus(); avisar('Escribe tu peso en kilos.'); return; }
+    await guardarPeso(Math.round(kg * 10) / 10); pintar(); avisar('Peso guardado.');
+  },
+  async 'aplazar-peso'() { await aplazarPeso(); pintar(); },
+  async 'borrar-peso'(el) {
+    const p = E.pesos.find((x) => x.fecha === el.dataset.fecha); await borrarPeso(p.fecha); pintar();
+    avisar('Peso borrado.', { texto: 'Deshacer', hacer: async () => { await guardarPeso(p.kg, p.fecha); pintar(); } });
+  },
+  'ver-fuerza': () => {
+    const falta = [!E.pesos.length && 'tu peso', !E.ajustes.perfil.tabla && 'con quién compararte'].filter(Boolean);
+    if (falta.length) avisar(`Falta ${V.lista(falta)}.`); else pintar();
+  },
+  marca: (el) => {
+    const { id } = el.dataset; const m = E.marcas[id];
+    abrirHoja(POR_ID[id].nombre, `<p class="nota">Tu mejor serie, aunque la hicieras antes de usar la app. Con el peso de la barra incluido.</p>
+      <div class="linea"><span>Peso</span><span class="con-unidad"><input id="marca-peso" inputmode="decimal" autocomplete="off" value="${m ? numero(m.peso) : ''}" placeholder="–" aria-label="Peso en kilos"> kg</span></div>
+      <div class="linea"><span>Repeticiones</span><span class="con-unidad"><input id="marca-reps" inputmode="numeric" autocomplete="off" value="${m ? m.reps : ''}" placeholder="–" aria-label="Repeticiones"></span></div>
+      <div style="margin-top:20px"><button class="boton" data-accion="guardar-marca" data-id="${id}">Guardar marca</button>${m ? `<button class="boton peligro" data-accion="borrar-marca" data-id="${id}">Borrar marca</button>` : ''}</div>`);
+  },
+  async 'guardar-marca'(el) {
+    const peso = aNumero($('#marca-peso').value); const reps = Math.round(aNumero($('#marca-reps').value) || 0);
+    if (!peso || peso > 600) { $('#marca-peso').focus(); avisar('Escribe el peso en kilos.'); return; }
+    if (reps < 1 || reps > 10) { $('#marca-reps').focus(); avisar('Pon entre 1 y 10 repeticiones. Con más, el cálculo no es fiable.'); return; }
+    E.marcas[el.dataset.id] = { peso, reps, fecha: hoy() }; await guardarMarcas(); cerrarHoja(); pintar();
+  },
+  async 'borrar-marca'(el) { delete E.marcas[el.dataset.id]; await guardarMarcas(); cerrarHoja(); pintar(); },
 };
+function leerNombreTipo() { const c = $('#nombre-tipo'); if (c) borrador.nombre = c.value.trim(); }
+function hojaAnadir(ya, accion) {
+  abrirHoja('Añadir ejercicio', Object.entries(PATRONES).map(([p, t]) => {
+    const xs = EJERCICIOS.filter((x) => x.patron === p && !ya.has(x.id));
+    return xs.length ? `<h3 style="margin-top:16px">${t}</h3><div class="opciones" style="margin-top:6px">${xs.map((x) => `<button data-accion="${accion}" data-id="${x.id}">${x.nombre}</button>`).join('')}</div>` : '';
+  }).join(''));
+}
 function hojaJusto() {
   abrirHoja('¿Cuántos minutos te quedan?', `<p class="nota">Quito primero los accesorios y guardo los básicos.</p>${V.selectorMinutos(enHoja.justo).replace(/<div class="rapidos">.*$/s, '')}<div style="margin-top:20px"><button class="boton" data-accion="aplicar-justo">Ajustar entreno</button></div>`);
 }
@@ -239,7 +329,21 @@ document.addEventListener('click', (ev) => {
 });
 
 // ---------- Cambios en formularios ----------
+const enRango = (el, min, max) => { const n = aNumero(el.value); return n != null && n >= min && n <= max ? n : null; };
+function personal(clave, el, min, max, aviso) {
+  const n = enRango(el, min, max);
+  if (el.value.trim() && n == null) avisar(aviso);
+  E.ajustes.perfil[clave] = n == null ? null : Math.round(n);
+}
 const cambios = {
+  estilo: (el) => { E.ajustes.estilo = el.value; },
+  tabla: (el) => { E.ajustes.perfil.tabla = el.value || null; },
+  altura: (el) => personal('altura', el, 100, 250, 'Escribe la altura en centímetros, por ejemplo 178.'),
+  nacimiento: (el) => personal('nacimiento', el, 1920, +el.dataset.max, 'Escribe el año con cuatro cifras.'),
+  async 'peso-corporal'(el) {
+    const n = enRango(el, 25, 350);
+    if (n != null) await guardarPeso(Math.round(n * 10) / 10); else if (el.value.trim()) avisar('Escribe tu peso en kilos.');
+  },
   objetivo: (el) => { E.ajustes.objetivo = el.value; },
   nivel: (el) => { E.ajustes.nivel = el.value; },
   material: () => { E.ajustes.material = [...vista.querySelectorAll('[data-cambio="material"]:checked')].map((x) => x.value); },
@@ -254,7 +358,7 @@ document.addEventListener('change', async (ev) => {
   try {
     if (el.id === 'archivo') { await importar(el.files[0]); el.value = ''; return; }
     if (d.cambio === 'ver-ejercicio') { history.replaceState(null, '', `#/progreso/${el.value}`); const y = scrollY; rutaPintada = `progreso/${el.value}`; pintar(); scrollTo(0, y); return; }
-    if (cambios[d.cambio]) { cambios[d.cambio](el); await guardarAjustes(); return; }
+    if (cambios[d.cambio]) { await cambios[d.cambio](el); await guardarAjustes(); return; }
     if (d.editar) {
       const r = E.activa.bloques[+d.b].items[+d.i].registros[+d.k]; const v = aNumero(el.value);
       if (v == null || (d.editar === 'reps' && v < 1)) el.value = numero(r[d.editar]); else r[d.editar] = d.editar === 'reps' ? Math.round(v) : v;
@@ -270,6 +374,7 @@ document.addEventListener('change', async (ev) => {
   } catch (e) { fallo(e); }
 });
 document.addEventListener('input', (ev) => { if (ev.target.id === 'peso') refrescarDiscos(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'peso-hoy') acciones['guardar-peso']().catch(fallo); });
 document.addEventListener('focusin', (ev) => { if (ev.target.matches('input[inputmode]')) setTimeout(() => ev.target.select?.(), 0); });
 
 // ---------- Reloj y descanso ----------
@@ -297,7 +402,7 @@ let diaPintado = hoy();
 
 // ---------- Copia de seguridad ----------
 async function exportar() {
-  const datos = JSON.stringify({ app: 'entreno', formato: FORMATO_COPIA, creada: new Date().toISOString(), ajustes: E.ajustes, semanas: E.semanas, sesiones: E.sesiones });
+  const datos = JSON.stringify({ app: 'entreno', formato: FORMATO_COPIA, creada: new Date().toISOString(), ajustes: E.ajustes, semanas: E.semanas, sesiones: E.sesiones, pesos: E.pesos, marcas: E.marcas });
   const archivo = new File([datos], `entreno-${hoy()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [archivo] }) && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ files: [archivo] }); } catch (e) { if (e.name === 'AbortError') return; throw e; }
